@@ -442,6 +442,18 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     return true;
   }
 
+  // Страница тикета: у пользователя больше нет .wait — убрать из списка.
+  if (message.type === 'ticketVerified' && message.ticketId) {
+    chrome.storage.local.get(['tickets'], data => {
+      const tickets = (data.tickets || []).filter(ticket => ticket.id != message.ticketId);
+      saveState({ tickets: tickets }, () => {
+        updateBadge(tickets.length);
+        sendResponse({ ok: true });
+      });
+    });
+    return true;
+  }
+
   if (message.type === 'setAutoRefresh') {
     const enabled = !!message.enabled;
     chrome.storage.local.set({ autoRefreshEnabled: enabled }, function () {

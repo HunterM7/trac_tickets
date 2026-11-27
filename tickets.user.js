@@ -57,18 +57,28 @@ function main()
   query.insertBefore($('#altlinks'));
   $('FORM#batchmod-form').hide();
 
+  var ticket = $('A.trac-id').attr('href') + '';
+  var ticketId = ticket.replace(/\D/g, '');
+
   if (!$('td[headers="h_custom_field_order"]').text()?.match(/closed|new|assigned|-4|-9/)) {
     var login = $('DIV#metanav A[data-usr]').attr('data-usr');
-    var needToVerify = $('DIV#ticket_head_verify TR.intermediate').filter(function() {
-        return $(this).find('TD.user A[data-usr]').attr('data-usr') == login && $(this).find('TD.branch .result.wait').length > 0;
-    }).length > 0;
+    var userVerify = $('DIV#ticket_head_verify TR.intermediate').filter(function() {
+        return $(this).find('TD.user A[data-usr]').attr('data-usr') == login;
+    });
+    var needToVerify = userVerify.find('TD.branch .result.wait').length > 0;
     if (needToVerify) {
         $('#propertyform').before('<h2 style="color:red;"><a href="#action">You have pending verifications</a></h2>');
+    } else if (userVerify.length) {
+        // Пользователь в проверяющих без .wait — убрать тикет из списка расширения, если он там есть.
+        chrome.storage.local.get(['tickets'], data => {
+          if ((data.tickets || []).some(ticket => ticket.id == ticketId)) {
+            chrome.runtime.sendMessage({ type: 'ticketVerified', ticketId: ticketId });
+          }
+        });
     }
   }
 
-  var ticket = $('A.trac-id').attr('href') + '';
-  $('#propertyform').before('<h2>Trac ticket : #' + ticket.replace(/\D/g, '') + '</h2><h2>' + $('H1 .summary:first').html() + '</h2>');
+  $('#propertyform').before('<h2>Trac ticket : #' + ticketId + '</h2><h2>' + $('H1 .summary:first').html() + '</h2>');
 
   if ($('#trac-comments-nolimit-check').prop('checked')) {
       for (var k in trunkList) {
