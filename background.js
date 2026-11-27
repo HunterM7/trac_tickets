@@ -1,13 +1,27 @@
 const TRAC_BASE = 'https://trac.consultant.ru';
 const VERIFY_STATUS = 'для проверки';
 const REFRESH_ALARM = 'refreshVerifyTickets';
+/** Минимальный интервал между успешными загрузками списка тикетов. */
 const REFRESH_INTERVAL_MS = 4 * 60 * 60 * 1000;
+/** Как часто будильник проверяет, не пора ли обновить список. */
 const REFRESH_CHECK_MINUTES = 60;
-let sessionAuthChecked = false;
 
-function markSessionAuthChecked() {
-  sessionAuthChecked = true;
-}
+/*
+ * Когда загружаем список тикетов из Trac:
+ *
+ * 1. Фоновый будильник — раз в REFRESH_CHECK_MINUTES минут, если с lastUpdated
+ *    прошло не меньше REFRESH_INTERVAL_MS и включено автообновление.
+ * 2. Открытие попапа — getTickets.willRefresh и refreshTickets, те же условия
+ *    по lastUpdated.
+ * 3. Кнопка «Обновить» в попапе — всегда, без проверки интервала.
+ * 4. Заход на страницу Trac — content-script шлёт tracReady; грузим список,
+ *    если сменился логин, протух lastUpdated, нужна повторная авторизация
+ *    или включено автообновление по этим условиям.
+ * 5. Старт расширения / браузера — initExtension вызывает maybeAutoRefresh.
+ *
+ * Пока попап открыт, фоновая запись в storage сама список на экране не меняет:
+ * попап перерисовывается только после загрузки, которую он сам запросил.
+ */
 
 function buildVerifyQueryUrl(username) {
   const status = encodeURIComponent(VERIFY_STATUS);
@@ -222,7 +236,6 @@ function saveTicketsSuccess(username, tickets, callback) {
     pendingAuthRetry: false
   }, function () {
     updateBadge(tickets.length);
-    markSessionAuthChecked();
     if (callback) {
       callback({ tickets: tickets, error: '' });
     }
@@ -242,77 +255,10 @@ function saveAuthError(username, message, callback) {
       pendingAuthRetry: true
     }, function () {
       updateBadge(cachedTickets.length);
-      markSessionAuthChecked();
       if (callback) {
         callback({ tickets: cachedTickets, error: errorText });
       }
     });
-  });
-}
-
-function probeSessionBackground(username, callback) {
-  fetch(buildVerifyQueryUrl(username), {
-    credentials: 'include',
-    cache: 'no-cache'
-  }).then(function (response) {
-    if (!response.ok) {
-      if (response.status === 401 || response.status === 403) {
-        throw new Error('Нужно войти в Trac в браузере');
-      }
-      throw new Error('HTTP ' + response.status);
-    }
-    return response.text();
-  }).then(function (html) {
-    if (isLoginPage(html)) {
-      throw new Error('Нужно войти в Trac в браузере');
-    }
-    callback(true);
-  }).catch(function (err) {
-    callback(false, err && err.message ? err.message : String(err));
-  });
-}
-
-function clearAuthError(callback) {
-  chrome.storage.local.get(['error', 'pendingAuthRetry'], function (data) {
-    if (!isAuthError(data.error) && !data.pendingAuthRetry) {
-      callback();
-      return;
-    }
-
-    saveState({
-      error: '',
-      pendingAuthRetry: false
-    }, callback);
-  });
-}
-
-function checkSession(username, sendResponse) {
-  function finish(result) {
-    markSessionAuthChecked();
-    sendResponse(result);
-  }
-
-  if (!username) {
-    finish({ ok: false, needsAuth: true });
-    return;
-  }
-
-  probeSessionBackground(username, function (ok, err) {
-    if (ok) {
-      clearAuthError(function () {
-        finish({ ok: true });
-      });
-      return;
-    }
-
-    if (isAuthError(err)) {
-      saveAuthError(username, err, function (result) {
-        finish({ ok: false, needsAuth: true, error: result.error });
-      });
-      return;
-    }
-
-    finish({ ok: false, error: err });
   });
 }
 
@@ -353,28 +299,37 @@ function refreshTickets(username, callback) {
   }).then(function (tickets) {
     saveTicketsSuccess(username, tickets, callback);
   }).catch(function (err) {
-    const message = err && err.message ? err.message : String(err);
+    const raw = err && err.message ? err.message : String(err);
 
-    if (!isAuthError(message)) {
-      saveState({
-        username: username,
-        tickets: [],
-        lastUpdated: Date.now(),
-        error: message,
-        pendingAuthRetry: false
-      }, function () {
-        updateBadge(0);
-        if (callback) {
-          callback({ tickets: [], error: message });
-        }
+    if (!isAuthError(raw)) {
+      const message = 'Не удалось загрузить список тикетов.';
+      chrome.storage.local.get(['lastUpdated', 'tickets'], function (stored) {
+        const cachedTickets = stored.tickets || [];
+        saveState({
+          username: username,
+          tickets: cachedTickets,
+          lastUpdated: stored.lastUpdated || 0,
+          error: message,
+          pendingAuthRetry: false
+        }, function () {
+          updateBadge(cachedTickets.length);
+          if (callback) {
+            callback({ tickets: cachedTickets, error: message });
+          }
+        });
       });
       return;
     }
 
-    saveAuthError(username, message, callback);
+    saveAuthError(username, raw, callback);
   });
 }
 
+/**
+ * Нужно ли грузить список: данных ещё не было или вышел интервал.
+ *
+ * @param {number} lastUpdated - Время последней успешной загрузки.
+ */
 function shouldAutoRefresh(lastUpdated) {
   return !lastUpdated || (Date.now() - lastUpdated >= REFRESH_INTERVAL_MS);
 }
@@ -385,21 +340,28 @@ function restoreBadgeFromStorage() {
   });
 }
 
-function maybeAutoRefresh(username) {
+/**
+ * Фоновая или попап-загрузка по интервалу, если автообновление включено.
+ *
+ * @param {string} username - Логин пользователя Trac.
+ * @param {function(boolean)=} callback - После решения: false если не грузили,
+ *   true после завершения загрузки.
+ */
+function maybeAutoRefresh(username, callback) {
   chrome.storage.local.get(['autoRefreshEnabled', 'lastUpdated'], function (data) {
-    if (data.autoRefreshEnabled === false) {
+    if (data.autoRefreshEnabled == false || !username || !shouldAutoRefresh(data.lastUpdated)) {
       restoreBadgeFromStorage();
+      if (callback) {
+        callback(false);
+      }
       return;
     }
-    if (!username) {
-      restoreBadgeFromStorage();
-      return;
-    }
-    if (shouldAutoRefresh(data.lastUpdated)) {
-      refreshTickets(username, null);
-    } else {
-      restoreBadgeFromStorage();
-    }
+
+    refreshTickets(username, function () {
+      if (callback) {
+        callback(true);
+      }
+    });
   });
 }
 
@@ -415,6 +377,7 @@ function updateAlarmState(enabled) {
   }
 }
 
+/** Старт расширения или браузера: будильник и загрузка списка при необходимости. */
 function initExtension() {
   chrome.storage.local.get(['autoRefreshEnabled', 'username'], function (data) {
     const autoRefresh = data.autoRefreshEnabled !== false;
@@ -428,11 +391,9 @@ function initExtension() {
 
 chrome.runtime.onInstalled.addListener(initExtension);
 
-chrome.runtime.onStartup.addListener(function () {
-  sessionAuthChecked = false;
-  initExtension();
-});
+chrome.runtime.onStartup.addListener(initExtension);
 
+// Фоновый будильник: периодическая проверка интервала и загрузка списка.
 chrome.alarms.onAlarm.addListener(function (alarm) {
   if (alarm.name === REFRESH_ALARM) {
     chrome.storage.local.get(['username'], function (data) {
@@ -441,12 +402,18 @@ chrome.alarms.onAlarm.addListener(function (alarm) {
   }
 });
 
+/**
+ * Ответ на заход пользователя на Trac: сохраняет логин и при необходимости грузит список.
+ *
+ * @param {string} username - Логин с страницы Trac.
+ * @param {function=} sendResponse - Ответ content-script.
+ */
 function handleTracSession(username, sendResponse) {
   chrome.storage.local.get([
     'username', 'lastUpdated', 'autoRefreshEnabled', 'pendingAuthRetry', 'error'
   ], function (data) {
-    const changed = data.username !== username;
-    const canAutoRefresh = data.autoRefreshEnabled !== false;
+    const changed = data.username != username;
+    const canAutoRefresh = data.autoRefreshEnabled != false;
     const needsAuthRetry = !!data.pendingAuthRetry || isAuthError(data.error);
     const shouldRefresh = canAutoRefresh && (
       changed || shouldAutoRefresh(data.lastUpdated) || needsAuthRetry
@@ -469,20 +436,9 @@ function handleTracSession(username, sendResponse) {
 }
 
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
+  // Заход на Trac: сохранить логин и при необходимости загрузить список.
   if (message.type === 'tracReady' && message.username) {
     handleTracSession(message.username, sendResponse);
-    return true;
-  }
-
-  if (message.type === 'getPopupInit') {
-    sendResponse({ sessionAuthChecked: sessionAuthChecked });
-    return true;
-  }
-
-  if (message.type === 'checkSession') {
-    chrome.storage.local.get(['username'], function (data) {
-      checkSession(data.username || '', sendResponse);
-    });
     return true;
   }
 
@@ -499,18 +455,24 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     chrome.storage.local.get([
       'username', 'tickets', 'lastUpdated', 'error', 'autoRefreshEnabled', 'pendingAuthRetry'
     ], function (data) {
+      const username = data.username || '';
+      const lastUpdated = data.lastUpdated || 0;
+      const autoRefreshEnabled = data.autoRefreshEnabled != false;
+
       sendResponse({
-        username: data.username || '',
+        username: username,
         tickets: data.tickets || [],
-        lastUpdated: data.lastUpdated || 0,
+        lastUpdated: lastUpdated,
         error: data.error || '',
-        autoRefreshEnabled: data.autoRefreshEnabled !== false,
-        pendingAuthRetry: !!data.pendingAuthRetry
+        autoRefreshEnabled: autoRefreshEnabled,
+        pendingAuthRetry: !!data.pendingAuthRetry,
+        willRefresh: autoRefreshEnabled && !!username && shouldAutoRefresh(lastUpdated)
       });
     });
     return true;
   }
 
+  // Кнопка «Обновить» в попапе: принудительная загрузка списка.
   if (message.type === 'refreshTickets') {
     chrome.storage.local.get(['username'], function (data) {
       refreshTickets(data.username || '', sendResponse);

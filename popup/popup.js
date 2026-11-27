@@ -1,4 +1,4 @@
-let sessionChecking = false;
+let listLoading = false;
 
 const HTML_ENTITIES = {
   amp: '&',
@@ -75,10 +75,6 @@ function needsAuthScreen(data) {
   return !data.username || !!data.pendingAuthRetry || isAuthError(data.error);
 }
 
-function setChecking(checking) {
-  document.body.classList.toggle('popup--checking', checking);
-}
-
 function setAuthScreen(data) {
   const show = needsAuthScreen(data);
   document.body.classList.toggle('popup--auth-required', show);
@@ -105,13 +101,19 @@ function setStatus(text) {
 }
 
 function setLoading(loading) {
+  listLoading = loading;
+
   const listWrap = document.getElementById('list-wrap');
   const empty = document.getElementById('empty');
-  listWrap.classList.toggle('popup__list-wrap--visible', loading);
-  listWrap.classList.toggle('popup__list-wrap--loading', loading);
+
   if (loading) {
+    setStatus('');
+    listWrap.classList.add('popup__list-wrap--visible', 'popup__list-wrap--loading');
     empty.classList.remove('popup__empty--visible');
+    return;
   }
+
+  listWrap.classList.remove('popup__list-wrap--loading');
 }
 
 function setTitle(count) {
@@ -122,6 +124,7 @@ function render(data) {
   setAuthScreen(data);
 
   if (needsAuthScreen(data)) {
+    setLoading(false);
     setStatus('');
     return;
   }
@@ -135,7 +138,7 @@ function render(data) {
   const autoRefresh = document.getElementById('auto-refresh');
   const tickets = data.tickets || [];
 
-  autoRefresh.checked = data.autoRefreshEnabled !== false;
+  autoRefresh.checked = data.autoRefreshEnabled != false;
   user.textContent = data.username;
   user.classList.remove('popup__user--hidden');
   meta.textContent = 'Обновлено ' + formatTime(data.lastUpdated);
@@ -190,22 +193,25 @@ function render(data) {
     list.appendChild(item);
   });
 
+  setTitle(tickets.length);
+
+  if (listLoading) {
+    setLoading(true);
+    return;
+  }
+
+  setStatus(data.error || '');
+
   const hasTickets = tickets.length > 0;
-  listWrap.classList.remove('popup__list-wrap--loading');
   listWrap.classList.toggle('popup__list-wrap--visible', hasTickets);
   empty.classList.toggle('popup__empty--visible', !hasTickets);
-
-  setTitle(tickets.length);
-  setStatus(data.error || '');
 }
 
 function loadState() {
-  if (sessionChecking) {
-    return;
-  }
   chrome.runtime.sendMessage({ type: 'getTickets' }, render);
 }
 
+// Кнопка «Обновить»: всегда грузит список из Trac, без проверки интервала.
 document.getElementById('refresh').addEventListener('click', function () {
   const button = document.getElementById('refresh');
   let refreshTimeout = null;
@@ -216,6 +222,7 @@ document.getElementById('refresh').addEventListener('click', function () {
       refreshTimeout = null;
     }
     button.disabled = false;
+    setLoading(false);
     chrome.runtime.sendMessage({ type: 'getTickets' }, function (state) {
       render(state);
       if (errorText) {
@@ -240,26 +247,25 @@ document.getElementById('refresh').addEventListener('click', function () {
   });
 });
 
+/** Открытие попапа: кеш сразу, загрузка из Trac если вышел интервал. */
 function initPopup() {
-  chrome.runtime.sendMessage({ type: 'getPopupInit' }, function (init) {
-    if (chrome.runtime.lastError || (init && init.sessionAuthChecked)) {
-      loadState();
+  chrome.runtime.sendMessage({ type: 'getTickets' }, function (data) {
+    if (needsAuthScreen(data)) {
+      render(data);
       return;
     }
 
-    sessionChecking = true;
-    setChecking(true);
+    if (!data.willRefresh) {
+      render(data);
+      return;
+    }
 
-    const checkTimeout = setTimeout(function () {
-      sessionChecking = false;
-      setChecking(false);
-      loadState();
-    }, 15000);
+    // listLoading до запроса, иначе быстрый fail успеет мимо onChanged.
+    setLoading(true);
+    render(data);
 
-    chrome.runtime.sendMessage({ type: 'checkSession' }, function () {
-      clearTimeout(checkTimeout);
-      sessionChecking = false;
-      setChecking(false);
+    chrome.runtime.sendMessage({ type: 'refreshTickets' }, function () {
+      setLoading(false);
       loadState();
     });
   });
@@ -274,11 +280,14 @@ document.getElementById('auto-refresh').addEventListener('change', function (eve
 
 initPopup();
 
+// Перерисовка только после загрузки, которую запросил сам попап (не из фонового таймера).
 chrome.storage.onChanged.addListener(function (changes, area) {
-  if (area !== 'local' || sessionChecking) {
+  if (area !== 'local' || !listLoading) {
     return;
   }
-  if (changes.tickets || changes.error || changes.lastUpdated || changes.pendingAuthRetry) {
-    loadState();
+  if (!changes.tickets && !changes.error && !changes.lastUpdated && !changes.pendingAuthRetry) {
+    return;
   }
+  setLoading(false);
+  loadState();
 });
