@@ -167,6 +167,24 @@ function render(data) {
     summary.className = 'popup__ticket-summary';
     summary.textContent = decodeHtmlEntities(ticket.summary) || 'Без названия';
 
+    // Клик левой кнопкой мышки с `ctrl` или `cmd`.
+    item.addEventListener('click', function (event) {
+      if (!event.ctrlKey && !event.metaKey) {
+        return;
+      }
+      event.preventDefault();
+      chrome.tabs.create({ url: ticket.url, active: false });
+    });
+
+    // Клик средней кнопкой мышки.
+    item.addEventListener('auxclick', function (event) {
+      if (event.button != 1) {
+        return;
+      }
+      event.preventDefault();
+      chrome.tabs.create({ url: ticket.url, active: false });
+    });
+
     item.appendChild(id);
     item.appendChild(summary);
     list.appendChild(item);
