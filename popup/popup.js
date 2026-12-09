@@ -109,6 +109,9 @@ function setLoading(loading) {
   const listWrap = document.getElementById('list-wrap');
   const empty = document.getElementById('empty');
 
+  document.getElementById('refresh').disabled = loading;
+  document.getElementById('sort').disabled = loading;
+
   if (loading) {
     setStatus('');
     listWrap.classList.add('popup__list-wrap--visible', 'popup__list-wrap--loading');
@@ -257,7 +260,6 @@ function loadState() {
 
 // Кнопка «Обновить»: всегда грузит список из Trac, без проверки интервала.
 document.getElementById('refresh').addEventListener('click', function () {
-  const button = document.getElementById('refresh');
   let refreshTimeout = null;
 
   function finishRefresh(errorText) {
@@ -265,7 +267,6 @@ document.getElementById('refresh').addEventListener('click', function () {
       clearTimeout(refreshTimeout);
       refreshTimeout = null;
     }
-    button.disabled = false;
     setLoading(false);
     chrome.runtime.sendMessage({ type: 'getTickets' }, function (state) {
       render(state);
@@ -275,7 +276,6 @@ document.getElementById('refresh').addEventListener('click', function () {
     });
   }
 
-  button.disabled = true;
   setLoading(true);
 
   refreshTimeout = setTimeout(function () {
