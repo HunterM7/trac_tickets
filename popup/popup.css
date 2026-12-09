@@ -388,6 +388,50 @@ body.popup {
   background: var(--trac-cream);
 }
 
+.popup__ticket--new::after {
+  content: 'new';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #e1f7e1;
+  color: #2e7d32;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-transform: uppercase;
+  animation: popup__ticket-new 0.4s ease-out 0.2s backwards;
+}
+
+@keyframes popup__ticket-new {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.popup__ticket--new-hide::after {
+  animation: popup__ticket-new-hide 0.3s ease-in forwards;
+}
+
+@keyframes popup__ticket-new-hide {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
 .popup__ticket + .popup__ticket {
   margin-top: 3px;
 }

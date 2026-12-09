@@ -1,6 +1,7 @@
 let listLoading = false;
 let sortOrder = 'desc';
 let lastData;
+let knownIds;
 
 const HTML_ENTITIES = {
   amp: '&',
@@ -144,6 +145,17 @@ function render(data) {
       ? (b.verifyTime || 0) - (a.verifyTime || 0)
       : (a.verifyTime || 0) - (b.verifyTime || 0);
   });
+  const ticketIds = tickets.map(function (ticket) {
+    return ticket.id;
+  });
+  const newIds = knownIds ? ticketIds.filter(function (id) {
+    return !knownIds[id];
+  }) : [];
+
+  knownIds = {};
+  ticketIds.forEach(function (id) {
+    knownIds[id] = true;
+  });
 
   autoRefresh.checked = data.autoRefreshEnabled != false;
   document.getElementById('sort-icon').src = sortOrder == 'desc' ? 'icons/sort-desc.svg' : 'icons/sort-asc.svg';
@@ -170,6 +182,26 @@ function render(data) {
   tickets.forEach(function (ticket) {
     const item = document.createElement('a');
     item.className = 'popup__ticket';
+    if (newIds.indexOf(ticket.id) != -1) {
+      item.classList.add('popup__ticket--new');
+
+      let hoverTimer = null;
+      item.addEventListener('mouseenter', function () {
+        hoverTimer = setTimeout(function () {
+          hoverTimer = null;
+          item.classList.add('popup__ticket--new-hide');
+          setTimeout(function () {
+            item.classList.remove('popup__ticket--new', 'popup__ticket--new-hide');
+          }, 300);
+        }, 400);
+      });
+      item.addEventListener('mouseleave', function () {
+        if (hoverTimer) {
+          clearTimeout(hoverTimer);
+          hoverTimer = null;
+        }
+      });
+    }
     item.href = ticket.url;
     item.target = '_blank';
     item.rel = 'noopener';
