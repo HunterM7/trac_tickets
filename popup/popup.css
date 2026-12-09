@@ -226,6 +226,53 @@ body.popup {
   display: none;
 }
 
+.popup__sort {
+  position: relative;
+  display: flex;
+}
+
+.popup__button--icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.popup__sort-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+.popup__sort-menu--visible {
+  display: block;
+}
+
+.popup__sort-option {
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.popup__sort-option:hover {
+  background: var(--trac-cream);
+}
+
+.popup__sort-option--active {
+  color: var(--trac-red);
+  font-weight: 600;
+}
+
 .popup__status {
   flex-shrink: 0;
   display: none;

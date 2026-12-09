@@ -26,8 +26,19 @@
   <main class="popup__body">
     <div class="popup__toolbar">
       <a class="popup__button popup__button--primary popup__button--hidden" id="open-query" href="#" target="_blank"
-        rel="noopener">Открыть полный список</a>
-      <button class="popup__button" id="refresh" type="button">Обновить</button>
+        rel="noopener">Открыть список</a>
+      <button class="popup__button popup__button--icon" id="refresh" type="button" title="Обновить список">
+        <img src="icons/refresh.svg" width="16" height="16" alt="">
+      </button>
+      <div class="popup__sort">
+        <button class="popup__button popup__button--icon" id="sort" type="button">
+          <img id="sort-icon" src="icons/sort-desc.svg" width="16" height="16" alt="">
+        </button>
+        <ul class="popup__sort-menu" id="sort-menu">
+          <li class="popup__sort-option popup__sort-option--active" data-sort="desc">Сначала свежие</li>
+          <li class="popup__sort-option" data-sort="asc">Сначала старые</li>
+        </ul>
+      </div>
     </div>
     <div class="popup__status" id="status"></div>
     <div class="popup__list-wrap" id="list-wrap">

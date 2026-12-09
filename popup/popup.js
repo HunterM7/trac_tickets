@@ -1,4 +1,6 @@
 let listLoading = false;
+let sortOrder = 'desc';
+let lastData;
 
 const HTML_ENTITIES = {
   amp: '&',
@@ -121,6 +123,7 @@ function setTitle(count) {
 }
 
 function render(data) {
+  lastData = data;
   setAuthScreen(data);
 
   if (needsAuthScreen(data)) {
@@ -136,9 +139,18 @@ function render(data) {
   const empty = document.getElementById('empty');
   const openQuery = document.getElementById('open-query');
   const autoRefresh = document.getElementById('auto-refresh');
-  const tickets = data.tickets || [];
+  const tickets = (data.tickets || []).slice().sort(function (a, b) {
+    return sortOrder == 'desc'
+      ? (b.verifyTime || 0) - (a.verifyTime || 0)
+      : (a.verifyTime || 0) - (b.verifyTime || 0);
+  });
 
   autoRefresh.checked = data.autoRefreshEnabled != false;
+  document.getElementById('sort-icon').src = sortOrder == 'desc' ? 'icons/sort-desc.svg' : 'icons/sort-asc.svg';
+  document.getElementById('sort').title = sortOrder == 'desc' ? 'Сначала свежие' : 'Сначала старые';
+  document.querySelectorAll('.popup__sort-option').forEach(function (option) {
+    option.classList.toggle('popup__sort-option--active', option.dataset.sort == sortOrder);
+  });
   user.textContent = data.username;
   user.classList.remove('popup__user--hidden');
   meta.textContent = 'Обновлено ' + formatTime(data.lastUpdated);
@@ -250,6 +262,8 @@ document.getElementById('refresh').addEventListener('click', function () {
 /** Открытие попапа: кеш сразу, загрузка из Trac если вышел интервал. */
 function initPopup() {
   chrome.runtime.sendMessage({ type: 'getTickets' }, function (data) {
+    sortOrder = data.sort == 'asc' ? 'asc' : 'desc';
+
     if (needsAuthScreen(data)) {
       render(data);
       return;
@@ -270,6 +284,41 @@ function initPopup() {
     });
   });
 }
+
+/** Показывает или прячет меню сортировки. */
+function updateSortMenu(open) {
+  document.getElementById('sort-menu').classList.toggle('popup__sort-menu--visible', open);
+}
+
+document.getElementById('sort').addEventListener('click', function () {
+  updateSortMenu(!document.getElementById('sort-menu').classList.contains('popup__sort-menu--visible'));
+});
+
+document.getElementById('sort-menu').addEventListener('click', function (event) {
+  const option = event.target.closest('.popup__sort-option');
+  if (!option) {
+    return;
+  }
+
+  sortOrder = option.dataset.sort;
+  chrome.storage.local.set({ sort: sortOrder });
+  updateSortMenu(false);
+  if (lastData) {
+    render(lastData);
+  }
+});
+
+document.addEventListener('click', function (event) {
+  if (!event.target.closest('.popup__sort')) {
+    updateSortMenu(false);
+  }
+});
+
+document.addEventListener('keydown', function (event) {
+  if (event.key == 'Escape') {
+    updateSortMenu(false);
+  }
+});
 
 document.getElementById('auto-refresh').addEventListener('change', function (event) {
   chrome.runtime.sendMessage({

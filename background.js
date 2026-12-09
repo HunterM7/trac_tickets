@@ -186,6 +186,30 @@ function isPendingVerificationForUser(html, username) {
   return false;
 }
 
+/**
+ * Время последней отдачи тикета в проверку, в миллисекундах.
+ *
+ * @param {string} html - HTML страницы тикета.
+ */
+function verifyHandoffTime(html) {
+  const rowRegex = /<tr[^>]*\btrac-field-status\b[^>]*>([\s\S]*?)<\/tr>/gi;
+  const verifyRegex = new RegExp('<span[^>]*\\btrac-field-new\\b[^>]*>\\s*' + VERIFY_STATUS + '\\s*<\\/span>');
+  let index = -1;
+
+  for (const match of html.matchAll(rowRegex)) {
+    if (verifyRegex.test(match[1])) {
+      index = match.index;
+    }
+  }
+
+  if (index == -1) {
+    return 0;
+  }
+
+  const change = html.slice(0, index).match(/[\s\S]*id="trac-change-\d+-(\d+)"/);
+  return change ? Number(change[1]) / 1000 : 0;
+}
+
 function filterTicketsPendingVerify(tickets, username) {
   if (!username || !tickets.length) {
     return Promise.resolve(tickets);
@@ -204,7 +228,11 @@ function filterTicketsPendingVerify(tickets, username) {
       if (typeof html !== 'string') {
         return html;
       }
-      return isPendingVerificationForUser(html, username) ? ticket : null;
+      if (!isPendingVerificationForUser(html, username)) {
+        return null;
+      }
+      ticket.verifyTime = verifyHandoffTime(html);
+      return ticket;
     }).catch(function () {
       return null;
     });
@@ -464,9 +492,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   if (message.type === 'getTickets') {
-    chrome.storage.local.get([
-      'username', 'tickets', 'lastUpdated', 'error', 'autoRefreshEnabled', 'pendingAuthRetry'
-    ], function (data) {
+    chrome.storage.local.get(['username', 'tickets', 'lastUpdated', 'error', 'autoRefreshEnabled', 'pendingAuthRetry', 'sort'], function (data) {
       const username = data.username || '';
       const lastUpdated = data.lastUpdated || 0;
       const autoRefreshEnabled = data.autoRefreshEnabled != false;
@@ -478,6 +504,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         error: data.error || '',
         autoRefreshEnabled: autoRefreshEnabled,
         pendingAuthRetry: !!data.pendingAuthRetry,
+        sort: data.sort == 'asc' ? 'asc' : 'desc',
         willRefresh: autoRefreshEnabled && !!username && shouldAutoRefresh(lastUpdated)
       });
     });
