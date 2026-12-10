@@ -1,5 +1,5 @@
-const TRAC_BASE = 'https://trac.consultant.ru';
-const VERIFY_STATUS = 'для проверки';
+import { verifyTickets } from './trac-api/index.js';
+
 const REFRESH_ALARM = 'refreshVerifyTickets';
 /** Минимальный интервал между успешными загрузками списка тикетов. */
 const REFRESH_INTERVAL_MS = 4 * 60 * 60 * 1000;
@@ -23,222 +23,12 @@ const REFRESH_CHECK_MINUTES = 60;
  * попап перерисовывается только после загрузки, которую он сам запросил.
  */
 
-function buildVerifyQueryUrl(username) {
-  const status = encodeURIComponent(VERIFY_STATUS);
-  const user = encodeURIComponent(username);
-  const params = [
-    'status=' + status,
-    'custom_field_order2=~' + user,
-    'or',
-    'custom_field_order2=',
-    'reporter=~' + user,
-    'status=' + status,
-    'CP_vrfstatus=',
-    'CP_vrfstatus_not='
-  ];
-  return TRAC_BASE + '/query?' + params.join('&');
-}
-
 function isAuthError(message) {
   const text = message || '';
   return text.indexOf('401') !== -1 ||
     text.indexOf('403') !== -1 ||
     /нужно войти/i.test(text) ||
     /authorization required/i.test(text);
-}
-
-function isLoginPage(html) {
-  return /Authorization Required|login_form|name="password"/i.test(html);
-}
-
-const HTML_ENTITIES = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' '
-};
-
-function decodeHtmlEntities(text) {
-  return (text || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, function (match, entity) {
-    if (entity.charAt(0) === '#') {
-      const code = entity.charAt(1).toLowerCase() === 'x'
-        ? parseInt(entity.slice(2), 16)
-        : parseInt(entity.slice(1), 10);
-      if (!isFinite(code) || code < 0 || code > 0x10FFFF) {
-        return match;
-      }
-      try {
-        return String.fromCodePoint(code);
-      } catch (err) {
-        return match;
-      }
-    }
-
-    const named = HTML_ENTITIES[entity.toLowerCase()];
-    return named !== undefined ? named : match;
-  });
-}
-
-function stripHtml(text) {
-  return decodeHtmlEntities((text || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-}
-
-function getRowCellHtml(rowHtml, headerPart) {
-  const classCell = rowHtml.match(new RegExp('<td[^>]*class="[^"]*\\b' + headerPart + '\\b[^"]*"[^>]*>[\\s\\S]*?<\\/td>', 'i'));
-  if (classCell) {
-    return classCell[0];
-  }
-
-  const cells = rowHtml.match(/<td[\s\S]*?<\/td>/gi) || [];
-  for (let i = 0; i < cells.length; i++) {
-    const cell = cells[i];
-    const headersMatch = cell.match(/headers="([^"]*)"/i);
-    if (headersMatch && headersMatch[1].indexOf(headerPart) !== -1) {
-      return cell;
-    }
-  }
-
-  return '';
-}
-
-function getTicketsTableBody(html) {
-  const tableMatch = html.match(/<table[^>]*class="[^"]*\btickets\b[^"]*"[^>]*>([\s\S]*?)<\/table>/i) ||
-    html.match(/<table[^>]*class="[^"]*\blisting\b[^"]*"[^>]*>([\s\S]*?)<\/table>/i) ||
-    html.match(/<table[^>]*id="ticketlist"[^>]*>([\s\S]*?)<\/table>/i);
-
-  if (!tableMatch) {
-    return null;
-  }
-
-  const tableInner = tableMatch[1];
-  const bodies = [];
-  const tbodyRegex = /<tbody[^>]*>([\s\S]*?)<\/tbody>/gi;
-  let tbodyMatch;
-
-  while ((tbodyMatch = tbodyRegex.exec(tableInner)) !== null) {
-    bodies.push(tbodyMatch[1]);
-  }
-
-  return bodies.length ? bodies.join('\n') : tableInner;
-}
-
-function getRowStatusFromHtml(rowHtml) {
-  return stripHtml(getRowCellHtml(rowHtml, 'status'));
-}
-
-function parseTicketsFromHtml(html) {
-  const tbodyHtml = getTicketsTableBody(html);
-  if (!tbodyHtml) {
-    return [];
-  }
-
-  const tickets = [];
-  const seen = {};
-  const rowRegex = /<tr[\s\S]*?<\/tr>/gi;
-  let rowMatch;
-
-  while ((rowMatch = rowRegex.exec(tbodyHtml)) !== null) {
-    const rowHtml = rowMatch[0];
-    const status = getRowStatusFromHtml(rowHtml).toLowerCase();
-    if (status && status !== VERIFY_STATUS) {
-      continue;
-    }
-
-    const idMatch = rowHtml.match(/<td[^>]*class="[^"]*\bid\b[^"]*"[^>]*>[\s\S]*?<a[^>]*href="[^"]*\/ticket\/(\d+)[^"]*"[^>]*>([\s\S]*?)<\/a>/i) ||
-      rowHtml.match(/<a[^>]*href="[^"]*\/ticket\/(\d+)[^"]*"[^>]*>([\s\S]*?)<\/a>/i);
-    if (!idMatch || seen[idMatch[1]]) {
-      continue;
-    }
-
-    seen[idMatch[1]] = true;
-    const summaryMatch = rowHtml.match(/<td[^>]*class="[^"]*\bsummary\b[^"]*"[^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i);
-    tickets.push({
-      id: idMatch[1],
-      summary: stripHtml(summaryMatch ? summaryMatch[1] : idMatch[2]),
-      url: TRAC_BASE + '/ticket/' + idMatch[1]
-    });
-  }
-
-  return tickets;
-}
-
-function isPendingVerificationForUser(html, username) {
-  if (!/id="ticket_head_verify"/.test(html)) {
-    return true;
-  }
-
-  const verifyIndex = html.indexOf('id="ticket_head_verify"');
-  const block = html.slice(verifyIndex, verifyIndex + 50000);
-  const rowRegex = /<tr[^>]*class="[^"]*\bintermediate\b[^"]*"[\s\S]*?<\/tr>/gi;
-  let rowMatch;
-
-  while ((rowMatch = rowRegex.exec(block)) !== null) {
-    const row = rowMatch[0];
-    const userMatch = row.match(/<td[^>]*class="[^"]*\buser\b[^"]*"[^>]*>[\s\S]*?data-usr="([^"]+)"/i);
-    if (!userMatch || userMatch[1] !== username) {
-      continue;
-    }
-    return /<td[^>]*class="[^"]*\bbranch\b[^"]*"[^>]*>[\s\S]*?class="[^"]*\bresult\b[^"]*\bwait\b[^"]*"/i.test(row);
-  }
-
-  return false;
-}
-
-/**
- * Время последней отдачи тикета в проверку, в миллисекундах.
- *
- * @param {string} html - HTML страницы тикета.
- */
-function verifyHandoffTime(html) {
-  const rowRegex = /<tr[^>]*\btrac-field-status\b[^>]*>([\s\S]*?)<\/tr>/gi;
-  const verifyRegex = new RegExp('<span[^>]*\\btrac-field-new\\b[^>]*>\\s*' + VERIFY_STATUS + '\\s*<\\/span>');
-  let index = -1;
-
-  for (const match of html.matchAll(rowRegex)) {
-    if (verifyRegex.test(match[1])) {
-      index = match.index;
-    }
-  }
-
-  if (index == -1) {
-    return 0;
-  }
-
-  const change = html.slice(0, index).match(/[\s\S]*id="trac-change-\d+-(\d+)"/);
-  return change ? Number(change[1]) / 1000 : 0;
-}
-
-function filterTicketsPendingVerify(tickets, username) {
-  if (!username || !tickets.length) {
-    return Promise.resolve(tickets);
-  }
-
-  return Promise.all(tickets.map(function (ticket) {
-    return fetch(ticket.url, {
-      credentials: 'include',
-      cache: 'no-cache'
-    }).then(function (response) {
-      if (!response.ok) {
-        return null;
-      }
-      return response.text();
-    }).then(function (html) {
-      if (typeof html !== 'string') {
-        return html;
-      }
-      if (!isPendingVerificationForUser(html, username)) {
-        return null;
-      }
-      ticket.verifyTime = verifyHandoffTime(html);
-      return ticket;
-    }).catch(function () {
-      return null;
-    });
-  })).then(function (results) {
-    return results.filter(Boolean);
-  });
 }
 
 function updateBadge(count) {
@@ -306,25 +96,7 @@ function refreshTickets(username, callback) {
     return;
   }
 
-  fetch(buildVerifyQueryUrl(username), {
-    credentials: 'include',
-    cache: 'no-cache'
-  }).then(function (response) {
-    if (!response.ok) {
-      if (response.status === 401 || response.status === 403) {
-        throw new Error('Нужно войти в Trac в браузере');
-      }
-      throw new Error('HTTP ' + response.status);
-    }
-    return response.text();
-  }).then(function (html) {
-    if (isLoginPage(html)) {
-      throw new Error('Нужно войти в Trac в браузере');
-    }
-
-    const tickets = parseTicketsFromHtml(html);
-    return filterTicketsPendingVerify(tickets, username);
-  }).then(function (tickets) {
+  verifyTickets(username).then(function (tickets) {
     saveTicketsSuccess(username, tickets, callback);
   }).catch(function (err) {
     const raw = err && err.message ? err.message : String(err);

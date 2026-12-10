@@ -143,11 +143,10 @@ function render(data) {
   const empty = document.getElementById('empty');
   const openQuery = document.getElementById('open-query');
   const autoRefresh = document.getElementById('auto-refresh');
-  const tickets = (data.tickets || []).slice().sort(function (a, b) {
-    return sortOrder == 'desc'
-      ? (b.verifyTime || 0) - (a.verifyTime || 0)
-      : (a.verifyTime || 0) - (b.verifyTime || 0);
-  });
+  const tickets = (data.tickets || []).slice().sort((a, b) => sortOrder == 'desc'
+    ? b.verificationRequestedAt - a.verificationRequestedAt
+    : a.verificationRequestedAt - b.verificationRequestedAt
+  );
   const ticketIds = tickets.map(function (ticket) {
     return ticket.id;
   });
