@@ -60,6 +60,10 @@ function main()
   var ticket = $('A.trac-id').attr('href') + '';
   var ticketId = ticket.replace(/\D/g, '');
 
+  if (ticketId) {
+    chrome.runtime.sendMessage({ type: 'ticketOpened', ticketId });
+  }
+
   if (!$('td[headers="h_custom_field_order"]').text()?.match(/closed|new|assigned|-4|-9/)) {
     var login = $('DIV#metanav A[data-usr]').attr('data-usr');
     var userVerify = $('DIV#ticket_head_verify TR.intermediate').filter(function() {

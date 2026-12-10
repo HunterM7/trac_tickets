@@ -45,18 +45,22 @@ function saveState(data, callback) {
   chrome.storage.local.set(data, callback);
 }
 
-function saveTicketsSuccess(username, tickets, callback) {
-  saveState({
-    username: username,
-    tickets: tickets,
-    lastUpdated: Date.now(),
-    error: '',
-    pendingAuthRetry: false
-  }, function () {
-    updateBadge(tickets.length);
-    if (callback) {
-      callback({ tickets: tickets, error: '' });
-    }
+function saveTicketsSuccess(tickets, callback) {
+  chrome.storage.local.get(['tickets'], (stored) => {
+    const known = (stored.tickets || []).reduce((known, { id }) => ({ ...known, [id]: true }), {});
+    const markedTickets = tickets.map((ticket) => ({ ...ticket, new: !known[ticket.id] }));
+
+    saveState({
+      tickets: markedTickets,
+      lastUpdated: Date.now(),
+      error: '',
+      pendingAuthRetry: false
+    }, () => {
+      updateBadge(markedTickets.length);
+      if (callback) {
+        callback({ tickets: markedTickets, error: '' });
+      }
+    });
   });
 }
 
@@ -97,7 +101,7 @@ function refreshTickets(username, callback) {
   }
 
   verifyTickets(username).then(function (tickets) {
-    saveTicketsSuccess(username, tickets, callback);
+    saveTicketsSuccess(tickets, callback);
   }).catch(function (err) {
     const raw = err && err.message ? err.message : String(err);
 
@@ -250,6 +254,17 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         updateBadge(tickets.length);
         sendResponse({ ok: true });
       });
+    });
+    return true;
+  }
+
+  // Открыли страницу тикета: снять отметку new.
+  if (message.type === 'ticketOpened' && message.ticketId) {
+    chrome.storage.local.get(['tickets'], (data) => {
+      const tickets = (data.tickets || []).map((ticket) => (
+        ticket.id == message.ticketId ? Object.assign({}, ticket, { new: false }) : ticket
+      ));
+      saveState({ tickets }, () => sendResponse({ ok: true }));
     });
     return true;
   }

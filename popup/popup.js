@@ -1,7 +1,6 @@
 let listLoading = false;
 let sortOrder = 'desc';
 let lastData;
-let knownIds;
 
 const HTML_ENTITIES = {
   amp: '&',
@@ -147,17 +146,6 @@ function render(data) {
     ? b.verificationRequestedAt - a.verificationRequestedAt
     : a.verificationRequestedAt - b.verificationRequestedAt
   );
-  const ticketIds = tickets.map(function (ticket) {
-    return ticket.id;
-  });
-  const newIds = knownIds ? ticketIds.filter(function (id) {
-    return !knownIds[id];
-  }) : [];
-
-  knownIds = {};
-  ticketIds.forEach(function (id) {
-    knownIds[id] = true;
-  });
 
   autoRefresh.checked = data.autoRefreshEnabled != false;
   document.getElementById('sort-icon').src = sortOrder == 'desc' ? 'icons/sort-desc.svg' : 'icons/sort-asc.svg';
@@ -184,7 +172,7 @@ function render(data) {
   tickets.forEach(function (ticket) {
     const item = document.createElement('a');
     item.className = 'popup__ticket';
-    if (newIds.indexOf(ticket.id) != -1) {
+    if (ticket.new) {
       item.classList.add('popup__ticket--new');
 
       let hoverTimer = null;
@@ -192,7 +180,9 @@ function render(data) {
         hoverTimer = setTimeout(function () {
           hoverTimer = null;
           item.classList.add('popup__ticket--new-hide');
-          setTimeout(function () {
+          setTimeout(() => {
+            ticket.new = false;
+            chrome.storage.local.set({ tickets: lastData.tickets });
             item.classList.remove('popup__ticket--new', 'popup__ticket--new-hide');
           }, 300);
         }, 400);
