@@ -7,36 +7,6 @@ let pageCount = 1;
 /** Сколько тикетов помещается на одну страницу списка. */
 const PAGE_SIZE = 20;
 
-const HTML_ENTITIES = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' '
-};
-
-function decodeHtmlEntities(text) {
-  return (text || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, function (match, entity) {
-    if (entity.charAt(0) === '#') {
-      const code = entity.charAt(1).toLowerCase() === 'x'
-        ? parseInt(entity.slice(2), 16)
-        : parseInt(entity.slice(1), 10);
-      if (!isFinite(code) || code < 0 || code > 0x10FFFF) {
-        return match;
-      }
-      try {
-        return String.fromCodePoint(code);
-      } catch (err) {
-        return match;
-      }
-    }
-
-    const named = HTML_ENTITIES[entity.toLowerCase()];
-    return named !== undefined ? named : match;
-  });
-}
-
 function formatTime(timestamp) {
   if (!timestamp) {
     return 'никогда';
@@ -215,7 +185,7 @@ function render(data) {
 
     const summary = document.createElement('span');
     summary.className = 'popup__ticket-summary';
-    summary.textContent = decodeHtmlEntities(ticket.summary) || 'Без названия';
+    summary.textContent = ticket.summary;
 
     // Клик левой кнопкой мышки с `ctrl` или `cmd`.
     item.addEventListener('click', function (event) {

@@ -32,9 +32,21 @@ export async function verifyTickets(username) {
   return userTicketIds.map((id) => ({
     id,
     url: TRAC_BASE_URL + '/ticket/' + id,
-    summary: ticketsInfo[ticketCallId(id)][3].summary,
+    summary: cleanSummary(ticketsInfo[ticketCallId(id)][3].summary) || 'Без названия',
     verificationRequestedAt: verifyHandoffTime(ticketsInfo[changeLogCallId(id)] || [])
   }));
+}
+
+/**
+ * Убирает из названия тикета ветки, кандидатские ветки, итерации и тд.
+ *
+ * @param {string} text - Название тикета.
+ */
+function cleanSummary(text) {
+  return text
+    .replace(/^\|(?:(?:(?![^|]*\s)[^|]*|кандидат[^|]*)\|)+\s*/i, '')
+    .replace(/^(?:\{[^}]*\}\s*)+/, '')
+    .trim();
 }
 
 /**
