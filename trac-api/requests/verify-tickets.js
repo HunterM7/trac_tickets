@@ -8,47 +8,33 @@ import { verifyTicketIds } from './verify-ticket-ids.js';
  * @param {string} username - Логин пользователя Trac.
  * @returns {Promise<Array<{id: number, summary: string, url: string, verificationRequestedAt: number}>>} Тикеты.
  */
-export function verifyTickets(username) {
-  return verifyTicketIds(username).then((ids) => {
-    if (!ids.length) {
-      return [];
-    }
+export async function verifyTickets(username) {
+  // Получаем предварительный список тикетов к проверке.
+  const ids = await verifyTicketIds(username);
 
-    const calls = ids.reduce((calls, id) => calls.concat(
-      { id: verificationStatusCallId(id), method: 'ticket.getVerificationStatus', params: [id] },
-      { id: ticketCallId(id), method: 'ticket.get', params: [id] },
-      { id: changeLogCallId(id), method: 'ticket.changeLog', params: [id] }
-    ), []);
+  if (!ids.length) {
+    return [];
+  }
 
-    return fetchTracApi('system.multicall', calls).then((results) => {
-      const resultsById = results.reduce((results, { id, result }) => ({ ...results, [id]: result }), {});
+  // Формируем список номеров тикетов к проверке для текущего пользователя.
+  const userTicketIds = await fetchTracApi('system.multicall', ids.map((id) => ({ method: 'ticket.getVerificationStatus', id, params: [id] })))
+    .then((results) => results.reduce((ids, { id, result }) => isPendingVerification(result, username) ? [...ids, id] : ids, []));
 
-      return ids.reduce((tickets, id) => {
-        const branches = resultsById[verificationStatusCallId(id)];
-        const ticketData = resultsById[ticketCallId(id)];
+  if (!userTicketIds.length) {
+    return [];
+  }
 
-        if (!branches || !ticketData || !isPendingVerification(branches, username)) {
-          return tickets;
-        }
+  const ticketsInfo = await fetchTracApi('system.multicall', userTicketIds.reduce((calls, id) => calls.concat(
+    { method: 'ticket.get', id: ticketCallId(id), params: [id] },
+    { method: 'ticket.changeLog', id: changeLogCallId(id), params: [id] }
+  ), [])).then((results) => results.reduce((tickets, { id, result }) => ({ ...tickets, [id]: result }), {}));
 
-        return tickets.concat({
-          id,
-          url: TRAC_BASE_URL + '/ticket/' + id,
-          summary: ticketData[3].summary,
-          verificationRequestedAt: verifyHandoffTime(resultsById[changeLogCallId(id)] || [])
-        });
-      }, []);
-    });
-  });
-}
-
-/**
- * Идентификатор подзапроса статусов проверки в мультизапросе.
- *
- * @param {number} id - Идентификатор тикета.
- */
-function verificationStatusCallId(id) {
-  return id + ':verify';
+  return userTicketIds.map((id) => ({
+    id,
+    url: TRAC_BASE_URL + '/ticket/' + id,
+    summary: ticketsInfo[ticketCallId(id)][3].summary,
+    verificationRequestedAt: verifyHandoffTime(ticketsInfo[changeLogCallId(id)] || [])
+  }));
 }
 
 /**
