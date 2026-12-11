@@ -67,6 +67,21 @@
       </div>
     </div>
     <div class="popup__empty" id="empty">Нет тикетов на проверку</div>
+    <nav class="popup__pagination popup__pagination--hidden" id="pagination">
+      <button class="popup__button popup__button--icon" id="page-first" type="button" title="Первая страница">
+        <img class="popup__pagination-icon" src="icons/arrow-double.svg" width="16" height="16">
+      </button>
+      <button class="popup__button popup__button--icon" id="page-prev" type="button" title="Предыдущая страница">
+        <img class="popup__pagination-icon" src="icons/arrow.svg" width="16" height="16">
+      </button>
+      <input class="popup__pagination-input" id="page-input" type="text" inputmode="numeric" autocomplete="off">
+      <button class="popup__button popup__button--icon" id="page-next" type="button" title="Следующая страница">
+        <img class="popup__pagination-icon popup__pagination-icon--reversed" src="icons/arrow.svg" width="16" height="16">
+      </button>
+      <button class="popup__button popup__button--icon" id="page-last" type="button" title="Последняя страница">
+        <img class="popup__pagination-icon popup__pagination-icon--reversed" src="icons/arrow-double.svg" width="16" height="16">
+      </button>
+    </nav>
     <div class="popup__footer">
       <label class="popup__switch">
         <input class="popup__switch-input" id="auto-refresh" type="checkbox" checked>

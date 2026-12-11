@@ -1,6 +1,11 @@
 let listLoading = false;
 let sortOrder = 'desc';
 let lastData;
+let page = 1;
+let pageCount = 1;
+
+/** Сколько тикетов помещается на одну страницу списка. */
+const PAGE_SIZE = 20;
 
 const HTML_ENTITIES = {
   amp: '&',
@@ -110,6 +115,7 @@ function setLoading(loading) {
 
   document.getElementById('refresh').disabled = loading;
   document.getElementById('sort').disabled = loading;
+  document.getElementById('pagination').classList.toggle('popup__pagination--hidden', loading || pageCount < 2);
 
   if (loading) {
     setStatus('');
@@ -146,6 +152,8 @@ function render(data) {
     ? b.verificationRequestedAt - a.verificationRequestedAt
     : a.verificationRequestedAt - b.verificationRequestedAt
   );
+  pageCount = Math.max(1, Math.ceil(tickets.length / PAGE_SIZE));
+  page = Math.min(Math.max(data.page, 1), pageCount);
 
   autoRefresh.checked = data.autoRefreshEnabled != false;
   document.getElementById('sort-icon').src = sortOrder == 'desc' ? 'icons/sort-desc.svg' : 'icons/sort-asc.svg';
@@ -169,7 +177,10 @@ function render(data) {
   openQuery.classList.remove('popup__button--hidden');
 
   list.innerHTML = '';
-  tickets.forEach(function (ticket) {
+
+  const pageTickets = tickets.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  pageTickets.forEach(function (ticket) {
     const item = document.createElement('a');
     item.className = 'popup__ticket';
     if (ticket.new) {
@@ -230,6 +241,7 @@ function render(data) {
   });
 
   setTitle(tickets.length);
+  updatePagination();
 
   if (listLoading) {
     setLoading(true);
@@ -242,6 +254,21 @@ function render(data) {
   listWrap.classList.toggle('popup__list-wrap--visible', hasTickets);
   empty.classList.toggle('popup__empty--visible', !hasTickets);
 }
+
+/** Обновляет вид блока пагинации. */
+function updatePagination() {
+  const input = document.getElementById('page-input');
+
+  document.getElementById('pagination').classList.toggle('popup__pagination--hidden', pageCount < 2);
+  if (document.activeElement != input) {
+    input.value = page;
+  }
+  document.getElementById('page-first').disabled = page == 1;
+  document.getElementById('page-prev').disabled = page == 1;
+  document.getElementById('page-next').disabled = page == pageCount;
+  document.getElementById('page-last').disabled = page == pageCount;
+}
+
 
 function loadState() {
   chrome.runtime.sendMessage({ type: 'getTickets' }, render);
@@ -339,6 +366,48 @@ document.addEventListener('keydown', function (event) {
   if (event.key == 'Escape') {
     updateSortMenu(false);
   }
+});
+
+/**
+ * Переходит на указанную страницу списка.
+ *
+ * @param {number} number - Номер страницы.
+ */
+function updatePage(number) {
+  page = Math.min(Math.max(number, 1), pageCount);
+  lastData.page = page;
+  chrome.storage.local.set({ page });
+  render(lastData);
+}
+
+
+document.getElementById('page-first').addEventListener('click', () => updatePage(1));
+
+document.getElementById('page-prev').addEventListener('click', () => updatePage(page - 1));
+
+document.getElementById('page-next').addEventListener('click', () => updatePage(page + 1));
+
+document.getElementById('page-last').addEventListener('click', () => updatePage(pageCount));
+
+document.getElementById('page-input').addEventListener('focus', function (event) {
+  event.target.select();
+});
+
+document.getElementById('page-input').addEventListener('wheel', function (event) {
+  event.preventDefault();
+  event.target.value = Math.min(Math.max((Number(event.target.value) || page) + (event.deltaY > 0 ? 1 : -1), 1), pageCount);
+});
+
+document.getElementById('page-input').addEventListener('input', function (event) {
+  event.target.value = event.target.value.replace(/\D/g, '');
+});
+
+document.getElementById('page-input').addEventListener('keydown', function (event) {
+  if (event.key != 'Enter') {
+    return;
+  }
+
+  updatePage(Number(event.target.value) || 1);
 });
 
 document.getElementById('auto-refresh').addEventListener('change', function (event) {

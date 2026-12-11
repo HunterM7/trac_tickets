@@ -475,3 +475,31 @@ body.popup {
 .popup__empty--visible {
   display: flex;
 }
+
+.popup__pagination {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.popup__pagination--hidden {
+  display: none;
+}
+
+.popup__pagination-icon--reversed {
+  transform: rotate(180deg);
+}
+
+.popup__pagination-input {
+  width: 48px;
+  padding: 4px 8px 5px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 14px;
+  text-align: center;
+  color: var(--text);
+}

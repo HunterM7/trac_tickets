@@ -52,6 +52,7 @@ function saveTicketsSuccess(tickets, callback) {
 
     saveState({
       tickets: markedTickets,
+      page: 1,
       lastUpdated: Date.now(),
       error: '',
       pendingAuthRetry: false
@@ -279,7 +280,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   if (message.type === 'getTickets') {
-    chrome.storage.local.get(['username', 'tickets', 'lastUpdated', 'error', 'autoRefreshEnabled', 'pendingAuthRetry', 'sort'], function (data) {
+    chrome.storage.local.get(['username', 'tickets', 'lastUpdated', 'error', 'autoRefreshEnabled', 'pendingAuthRetry', 'sort', 'page'], function (data) {
       const username = data.username || '';
       const lastUpdated = data.lastUpdated || 0;
       const autoRefreshEnabled = data.autoRefreshEnabled != false;
@@ -292,6 +293,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         autoRefreshEnabled: autoRefreshEnabled,
         pendingAuthRetry: !!data.pendingAuthRetry,
         sort: data.sort == 'asc' ? 'asc' : 'desc',
+        page: data.page || 1,
         willRefresh: autoRefreshEnabled && !!username && shouldAutoRefresh(lastUpdated)
       });
     });
