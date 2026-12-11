@@ -71,6 +71,12 @@ function main()
     });
     var needToVerify = userVerify.find('TD.branch .result.wait').length > 0;
     if (needToVerify) {
+      // Если открыли тикет к проверке которого не было в списке, обновим список целиком.
+      chrome.storage.local.get(['tickets'], data => {
+        if (!(data.tickets || []).some(ticket => ticket.id == ticketId)) {
+          chrome.runtime.sendMessage({ type: 'refreshTickets' });
+        }
+      });
         $('#propertyform').before('<h2 style="color:red;"><a href="#action">You have pending verifications</a></h2>');
     } else if (userVerify.length) {
         // Пользователь в проверяющих без .wait — убрать тикет из списка расширения, если он там есть.
